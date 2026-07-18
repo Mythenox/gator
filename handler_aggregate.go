@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"html"
 	"io"
-	"log"
 	"net/http"
+	"time"
 )
 
 type RSSFeed struct {
@@ -61,17 +61,44 @@ func fetchFeed(ctx context.Context, feedURL string) (*RSSFeed, error) {
 }
 
 func handlerAggregate(s *state, cmd command) error {
-	if len(cmd.Args) > 0 {
-		return fmt.Errorf("command %s does not take arguments", cmd.Name)
+	if len(cmd.Args) < 1 {
+		return fmt.Errorf("Usage: %s <frequency>", cmd.Name)
 	}
 
-	feedURL := "https://www.wagslane.dev/index.xml"
-
-	feed, err := fetchFeed(context.Background(), feedURL)
+	timeBetweenReqs, err := time.ParseDuration(cmd.Args[0])
 	if err != nil {
-		log.Fatalf("error fetching rss feed: %v", err)
+		return err
 	}
 
-	fmt.Println(feed)
+	ticker := time.NewTicker(timeBetweenReqs)
+
+	for ; ; <-ticker.C {
+		err = scrapeFeeds(s)
+		if err != nil {
+			return err
+		}
+	}
+}
+
+func scrapeFeeds(s *state) error {
+	feedToFetch, err := s.db.GetNextFeedToFetch(context.Background())
+	if err != nil {
+		return err
+	}
+
+	err = s.db.MarkFeedFetched(context.Background(), feedToFetch.ID)
+	if err != nil {
+		return err
+	}
+
+	feed, err := fetchFeed(context.Background(), feedToFetch.Url)
+	if err != nil {
+		return err
+	}
+
+	for _, item := range feed.Channel.Item {
+		fmt.Printf("%s: %s\n", item.Title, item.Link)
+	}
+
 	return nil
 }

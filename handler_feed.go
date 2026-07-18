@@ -9,20 +9,13 @@ import (
 	"github.com/mythenox/gator/internal/database"
 )
 
-func handlerAddFeed(s *state, cmd command) error {
+func handlerAddFeed(s *state, cmd command, user database.User) error {
 	if len(cmd.Args) < 2 {
-		return fmt.Errorf("Usage: %s <name> <url>", cmd.Name)
+		return fmt.Errorf("Usage: %s <feed name> <url>", cmd.Name)
 	}
 
-	currentUser := s.cfg.CurrentUserName
-
-	name := cmd.Args[0]
+	feedName := cmd.Args[0]
 	url := cmd.Args[1]
-
-	user, err := s.db.GetOneUser(context.Background(), currentUser)
-	if err != nil {
-		return err
-	}
 
 	userID := user.ID
 
@@ -32,7 +25,7 @@ func handlerAddFeed(s *state, cmd command) error {
 			ID:        uuid.New(),
 			CreatedAt: time.Now(),
 			UpdatedAt: time.Now(),
-			Name:      name,
+			Name:      feedName,
 			Url:       url,
 			UserID:    uuid.NullUUID{UUID: userID, Valid: true},
 		},
@@ -41,6 +34,13 @@ func handlerAddFeed(s *state, cmd command) error {
 		return err
 	}
 
-	fmt.Println(feed)
+	fmt.Printf("successfully added feed %s\n", feed.Name)
+
+	cmd.Args = []string{url}
+	err = handlerFollow(s, cmd, user)
+	if err != nil {
+		return err
+	}
+
 	return nil
 }
