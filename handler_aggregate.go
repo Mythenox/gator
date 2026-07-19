@@ -2,12 +2,18 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"encoding/xml"
 	"fmt"
 	"html"
 	"io"
 	"net/http"
 	"time"
+
+	"github.com/google/uuid"
+	"github.com/lib/pq"
+	"github.com/lib/pq/pqerror"
+	"github.com/mythenox/gator/internal/database"
 )
 
 type RSSFeed struct {
@@ -97,7 +103,29 @@ func scrapeFeeds(s *state) error {
 	}
 
 	for _, item := range feed.Channel.Item {
-		fmt.Printf("%s: %s\n", item.Title, item.Link)
+		publishDate, err := time.Parse(time.RFC822, item.PubDate)
+
+		post, err := s.db.CreatePost(
+			context.Background(),
+			database.CreatePostParams{
+				ID:          uuid.New(),
+				CreatedAt:   time.Now(),
+				UpdatedAt:   time.Now(),
+				Title:       item.Title,
+				Url:         item.Link,
+				Description: sql.NullString{String: item.Description, Valid: item.Description != ""},
+				PublishedAt: sql.NullTime{Time: publishDate, Valid: err == nil},
+				FeedID:      feedToFetch.ID,
+			},
+		)
+		if err != nil {
+			if pqErr := pq.As(err, pqerror.UniqueViolation); pqErr != nil {
+				continue
+			}
+			return err
+		}
+
+		fmt.Printf("Added %s (%s)\n", post.Title, post.Url)
 	}
 
 	return nil
